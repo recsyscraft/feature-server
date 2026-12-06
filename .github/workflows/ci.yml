@@ -1,0 +1,65 @@
+name: Build and Redis integration
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            java: '11'
+          - os: macos-latest
+            java: '11'
+          - os: windows-latest
+            java: '11'
+          - os: ubuntu-latest
+            java: '17'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Test and package (Unix)
+        if: runner.os != 'Windows'
+        run: ./mvnw -B clean verify
+      - name: Test and package (Windows)
+        if: runner.os == 'Windows'
+        run: ./mvnw.cmd -B clean verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}-jdk${{ matrix.java }}
+          path: feature-service/target/surefire-reports
+  redis-integration:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+          cache: maven
+      - name: Verify with Redis
+        env:
+          FEATURE_TEST_REDIS_URI: redis://localhost:6379/0
+        run: ./mvnw -B verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-redis-integration
+          path: feature-service/target/surefire-reports
